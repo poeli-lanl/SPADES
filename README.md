@@ -8,7 +8,7 @@ The SPADES (Sequence-based Pathogen-Agnostic Diagnostics/Detection Solution) pro
 
 - Conda or mamba (recommended)
 - Dependencies in `environment.yml` (python 3.12, minimap2, krona, samtools, etc.)
-- A GOTTCHA2 database (`.syldb`, `.zip`, `.stats`, `.tax.tsv` for default read input; `.mmi`, `.stats`, `.tax.tsv` with `--sensitive`; `.stats` and `.tax.tsv` for existing-BAM input)
+- A GOTTCHA2 database (`.syldb`, `.zip`, `.stats`, `.tax.tsv` for default read input; `.mmi`, `.stats`, `.tax.tsv` with `--std-profile`; `.stats` and `.tax.tsv` for existing-BAM input)
 - Taxonomy and pathogen data (provided in `data/`)
 - Minimal hardware: 4 CPU cores, 24 GB RAM, 100 GB disk space
 
@@ -39,9 +39,34 @@ build commands.
 
 ### Database Requirements
 
-> **Warning:** If you downloaded the database before October 27, 2026 (`20261027`), we recommend downloading an updated version from the [SPADES database download page](https://ref-db.edgebioinformatics.org/spades-g2/).
+> **Warning:** If you downloaded the database before Nov 20, 2026 (`20261120`), we recommend downloading an updated version from the [SPADES database download page](https://ref-db.edgebioinformatics.org/spades-g2/).
 
-The [**SPADES database**](https://ref-db.edgebioinformatics.org/spades-g2/) is available for download [here](https://ref-db.edgebioinformatics.org/spades-g2/). The script to start SPADES, `run_SPADES.sh`, uses `gottcha2 fast-profile` by default. Add `--sensitive` to use the standard mode, `gottcha2 profile`. The database path passed with
+The [**SPADES database**](https://ref-db.edgebioinformatics.org/spades-g2/) is available for download [here](https://ref-db.edgebioinformatics.org/spades-g2/). It is distributed as:
+
+- `spades-g2.<DATE>.tar` (e.g. `spades-g2.20261120.tar`) The default database
+  for fast-profile mode (`gottcha_db.species.fna.syldb`, `.zip`, `.stats`, and `.tax.tsv`)
+- `gottcha_db.species.fna.mmi` Optional minimap2 index required only for `--std-profile`
+- `*.sha256sum` A SHA-256 checksum file for each download
+
+```bash
+DB_URL=https://ref-db.edgebioinformatics.org/spades-g2
+DATE=20261120
+
+wget -c "$DB_URL/spades-g2.$DATE.tar" "$DB_URL/spades-g2.$DATE.tar.sha256sum"
+sha256sum -c "spades-g2.$DATE.tar.sha256sum"
+tar -xf "spades-g2.$DATE.tar"
+
+# Optional: only needed for --std-profile; place it next to the extracted
+# gottcha_db.species.fna.* files
+wget -c "$DB_URL/gottcha_db.species.fna.mmi" "$DB_URL/gottcha_db.species.fna.mmi.sha256sum"
+sha256sum -c gottcha_db.species.fna.mmi.sha256sum
+```
+
+On macOS, use `shasum -a 256 -c` instead of `sha256sum -c`. Pass the
+extracted base path, for example `-d /path/to/gottcha_db.species.fna`, to
+`run_SPADES.sh` or `stream_spades.py`.
+
+The script to start SPADES, `run_SPADES.sh`, uses `gottcha2 fast-profile` by default. Add `--std-profile` to use the standard mode, `gottcha2 profile`. Independently, add `--detection` to apply relaxed thresholds for more sensitive detection. The database path passed with
 `-d/--db-path` accepts the database base path or a path ending in `.syldb`,
 `.mmi`, `.zip`, `.stats`, or `.tax.tsv`. For default read input, these files must exist next
 to the base path:
@@ -51,8 +76,8 @@ to the base path:
 - `<db>.stats`
 - `<db>.tax.tsv`
 
-With `--sensitive`, read input requires `<db>.mmi`, `<db>.stats`, and
-`<db>.tax.tsv` instead. Existing-BAM mode requires only `<db>.stats` and
+With `--std-profile`, read input requires `<db>.mmi` (`gottcha_db.species.fna.mmi`,
+downloaded separately), `<db>.stats`, and `<db>.tax.tsv` instead. Existing-BAM mode requires only `<db>.stats` and
 `<db>.tax.tsv`. The database level is detected from the base filename or the
 `.stats` file.
 
@@ -68,7 +93,8 @@ With `--sensitive`, read input requires `<db>.mmi`, `<db>.stats`, and
   [--spades-data data/] \
   [--ont] \
   [--ont-error-rate 0.03] \
-  [--sensitive] \
+  [--std-profile] \
+  [--detection] \
   [--min-depth 10] \
   [--skip-qc] \
   [--auto-skip-qc-ratio 0.2] \
@@ -111,11 +137,12 @@ Options:
 - `--spades-data` Directory containing `taxonomy_db/` and `pathogen.tsv` (default: `data/`)
 - `--ont` Treat reads or BAM as ONT data; uses `fastplong` for FASTQ QC (unless skipped) and passes ONT profiling flags to GOTTCHA2
 - `--ont-error-rate` Error rate for ONT reads passed to GOTTCHA2 (`-er`), default: `0.03`
-- `--sensitive` Use standard `gottcha2 profile` instead of `fast-profile` for read input; requires a `.mmi` database
+- `--std-profile` Use standard `gottcha2 profile` instead of `fast-profile` for read input; requires a `.mmi` database
+- `--detection` Use relaxed, more sensitive GOTTCHA2 similarity thresholds (`-ss 0.5,0.6,0.95` instead of `0.80,0.95,0.99`); can be combined with either profiling mode
 - `--clean` Remove intermediate files after the run (see Outputs section for details)
 - `--min-depth` Minimum depth for variant calling (default: 10)
 - `--skip-qc` Skip fastp/fastplong quality control and preprocessing steps
-- `--auto-skip-qc-ratio` Use original reads downstream when QC retains less than this fraction (decimal from `0` to `1`, default: `0.2`)
+- `--auto-skip-qc-ratio` Use original reads downstream when QC retains less than this fraction (decimal from `0` to `1`, default: `0.4`)
 - `--js-external` Deprecated compatibility option; HTML resources are always embedded
 - `--version` Show script version and exit
 - `-h, --help` Show usage
@@ -147,18 +174,20 @@ The pipeline keeps final tables in the main output directory, HTML reports in
 ### Intermediate Files (in `<outdir>/intermediate/`)
 
 - `<prefix>.info` Pipeline metadata (versions, database path, input mode, ONT settings)
-- `<prefix>.pathogen.summary.tsv` Genus/species level pathogen data
 - `<prefix>.tsv` GOTTCHA2 profiling result table (filtered)
 - `<prefix>.full.tsv` GOTTCHA2 full profiling output
 - `<prefix>.gottcha_<dbLevel>.bam` Alignment file (with index)
 - `<prefix>.gottcha_<dbLevel>.sam` SAM alignment (if produced)
 - `<prefix>.gottcha_<dbLevel>.vcf.gz` Variant calls (with index, when produced)
 - `<prefix>.gottcha_<dbLevel>.coverage.tsv` Coverage summary table
+- `<prefix>.gottcha_<dbLevel>.pileup.bcf` Pileup used for variant calling (when produced)
+- `<prefix>.gottcha_<dbLevel>.nodes.tsv` / `.edges.tsv` Taxonomy graph tables used by the reports
+- `<prefix>.gottcha_<dbLevel>.log` GOTTCHA2 log
 - `<prefix>.qc.fastq.gz` (or `R1/R2`) Quality-controlled reads
 - `<prefix>.qc.fastq.gz.json` FastP/FastPlong JSON report
 - `<prefix>.mpa.tsv` MetaPhlAn-compatible output
 - `<prefix>.lineage.tsv` Lineage information
-- `<prefix>.sylph_*` Sylph extraction files
+- `<prefix>.sylph_*` Sylph query files (fast-profile mode)
 - `<prefix>.sig_extracted.fa.bgz` Extracted reference FASTA used for alignment and coverage analysis (with indexes when produced)
 
 Existing-BAM mode uses the supplied BAM and its index in place; it does not
@@ -185,7 +214,7 @@ cd test
 ./test_run.sh
 ```
 
-This runs ONT, single-end, and paired-end examples using files under `test/`
+This runs ONT, single-end, paired-end, `--detection`, `--skip-qc`, and streaming examples using files under `test/`
 and the bundled data in `data/`. Output can be found in the generated
 directories under `test/`.
 
@@ -223,10 +252,14 @@ The monitor also accepts `--auto-skip-qc-ratio` (default: `0.2`) and forwards it
 to `run_SPADES.sh`. If this fallback uses original reads, **Post-QC reads**
 still reports the number retained by QC, rather than the number used downstream.
 
-Use `--sensitive` with a standard `.mmi` database to run `gottcha2 profile`
+Use `--std-profile` with a standard `.mmi` database to run `gottcha2 profile`
 for each arriving file. Choose a separate output directory when changing
-profiling modes. Standard mode does not produce a Sylph reference FASTA, so
+profiling modes. Standard mode does not run Sylph, so
 coverage reports omit variant calling when no reference FASTA or VCF is available.
+
+`--detection` is also forwarded to `run_SPADES.sh` for each file. Both
+`--std-profile` and `--detection` are stored in `stream_state.json`, so resume
+with the same options.
 
 Per-batch working files are removed after successful processing by default.
 Use `--keep-batches` when chunk and staged profile files are needed for
@@ -292,7 +325,7 @@ confirmation limitations visible for clinical users.
 - `stream_spades.py` always enables `--ont`; no separate `--ont` option is needed for streaming.
 - `--clean` removes the `intermediate/` directory after a successful run, keeping final tables and `results_html/`. Without `--clean`, all intermediate files are preserved for debugging.
 - `--min-depth` sets the minimum depth threshold for variant calling in the coverage browser (default: 10).
-- Ensure the database path points to the base file (e.g. `gottcha_db.species.fna`) and that the corresponding `.syldb`, `.zip`, `.stats`, and `.tax.tsv` exist.
+- Ensure the database path points to the base file (e.g. `gottcha_db.species.fna`) and that the corresponding `.syldb`, `.zip`, `.stats`, and `.tax.tsv` exist (or `.mmi`, `.stats`, and `.tax.tsv` with `--std-profile`).
 
 ## Notice of Copyright Assertion (O5123)
 

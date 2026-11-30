@@ -368,10 +368,22 @@ run_gottcha2() {
       profile_args+=(-ss 0.80,0.95,0.99)
   fi
 
+  # ONT platform specific parameters
   if [[ "$ONT" == "true" ]]; then
-      profile_args+=(-mf 0 -mg 60 -np -er $ONT_ERROR_RATE)
+      profile_args+=(-np -er $ONT_ERROR_RATE)
+
+      if [[ "$DETECTION" == "true" ]]; then
+          profile_args+=(-mi 0.8 -mf 0 -mg 45)
+      else
+          profile_args+=(-mi 0.9 -mf 0 -mg 60)
+      fi
+  # Illumina platform
   else
-      profile_args+=(-mf 0.9 -mg 90)
+      if [[ "$DETECTION" == "true" ]]; then
+          profile_args+=(-mi 0.85 -mf 0.8 -mg 70)
+      else
+          profile_args+=(-mi 0.9 -mf 0.9 -mg 90)
+      fi
   fi
 
   if [[ "$BAM_MODE" == "true" ]]; then
@@ -653,9 +665,11 @@ run_pipeline() {
     READ="$INPUT"
     log_warning "FASTA input detected; skipping FASTQ quality filtering."
   elif [[ "$ONT" == "true" ]]; then
+    log_info "Running ONT quality control step..."
     fastplong_qc || exit $?
     auto_skip_qc_if_needed || exit $?
   else
+    log_info "Running Illumina quality control step..."
     fastp_qc || exit $?
     auto_skip_qc_if_needed || exit $?
   fi

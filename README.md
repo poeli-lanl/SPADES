@@ -85,7 +85,7 @@ downloaded separately), `<db>.stats`, and `<db>.tax.tsv` instead. Existing-BAM m
 
 ```bash
 ./run_SPADES.sh \
-  -i reads.fastq.gz \
+  [-i reads.fastq.gz | -1 reads_R1.fastq.gz -2 reads_R2.fastq.gz | -b existing.bam] \
   -o outdir \
   -p sample \
   -d /path/to/gottcha_db.species.fna \
@@ -97,9 +97,12 @@ downloaded separately), `<db>.stats`, and `<db>.tax.tsv` instead. Existing-BAM m
   [--detection] \
   [--min-depth 10] \
   [--skip-qc] \
-  [--auto-skip-qc-ratio 0.2] \
+  [--auto-skip-qc-ratio 0.4] \
   [--clean]
 ```
+
+FASTQ/FASTA format is accepted: single-end reads (`-i`), paired-end reads
+(`-1`/`-2`), or an existing BAM (`-b`).
 
 For paired-end FASTQ input, replace `-i reads.fastq.gz` with
 `-1 reads_R1.fastq.gz -2 reads_R2.fastq.gz`. Both mates are required;
@@ -138,15 +141,29 @@ Options:
 - `--ont` Treat reads or BAM as ONT data; uses `fastplong` for FASTQ QC (unless skipped) and passes ONT profiling flags to GOTTCHA2
 - `--ont-error-rate` Error rate for ONT reads passed to GOTTCHA2 (`-er`), default: `0.03`
 - `--std-profile` Use standard `gottcha2 profile` instead of `fast-profile` for read input; requires a `.mmi` database
-- `--detection` Use relaxed, more sensitive GOTTCHA2 similarity thresholds (`-ss 0.5,0.6,0.95` instead of `0.80,0.95,0.99`); can be combined with either profiling mode
+- `--detection` Use relaxed, more sensitive GOTTCHA2 filtering thresholds (see table below); can be combined with either profiling mode
 - `--clean` Remove intermediate files after the run (see Outputs section for details)
-- `--min-depth` Minimum depth for variant calling (default: 10)
+- `--min-depth` Minimum depth for variant calling (positive integer, default: 10)
 - `--skip-qc` Skip fastp/fastplong quality control and preprocessing steps
 - `--auto-skip-qc-ratio` Use original reads downstream when QC retains less than this fraction (decimal from `0` to `1`, default: `0.4`)
 - `--js-external` Deprecated compatibility option; HTML resources are always embedded
 - `--version` Show script version and exit
 - `-h, --help` Show usage
 
+GOTTCHA2 profiling parameters set by `run_SPADES.sh`:
+
+| Platform | Mode | `-ss` | `-mi` | `-mf` | `-mg` |
+| --- | --- | --- | --- | --- | --- |
+| Illumina | default | `0.80,0.95,0.99` | `0.9` | `0.9` | `90` |
+| Illumina | `--detection` | `0.5,0.6,0.95` | `0.85` | `0.8` | `70` |
+| ONT (`--ont`) | default | `0.80,0.95,0.99` | `0.9` | `0` | `60` |
+| ONT (`--ont`) | `--detection` | `0.5,0.6,0.95` | `0.8` | `0` | `45` |
+
+All runs use `-r GENOMIC_CONTENT_EST --mpa`. Fast-profile mode adds
+`--fast-min-ani 60`; ONT mode adds `-np -er <ont-error-rate>`.
+
+QC uses `fastp` for Illumina reads (single- or paired-end) and `fastplong -l 150`
+(minimum read length 150 bp) for ONT reads.
 FASTA input (single-end, or both paired-end files) automatically bypasses FASTQ quality filtering. When QC
 runs, its reports are retained even if `--auto-skip-qc-ratio` causes the pipeline
 to use the original reads. Set the ratio to `0` to disable this automatic

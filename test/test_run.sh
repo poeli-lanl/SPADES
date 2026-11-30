@@ -1,14 +1,16 @@
 rm -rf *_output;
 
+echo "\n\n====== test ont =======\n\n"
+
 ../run_SPADES.sh \
     -i SRR8959866_sampled_1000read.fastq.gz \
     -o SRR8959866_test_ont_output \
     -p SRR8959866_test_ont_output \
     -d gottcha2_database_test/gottcha_db.species.fna \
     -t 4 \
-    --js-external \
-    --ont-error-rate 0.03 \
     --ont
+
+echo "\n\n====== test ont detection =======\n\n"
 
 ../run_SPADES.sh \
     -i SRR8959866_sampled_1000read.fastq.gz \
@@ -21,6 +23,8 @@ rm -rf *_output;
     --ont-error-rate 0.03 \
     --ont
 
+echo "\n\n====== test clinical =======\n\n"
+
 ../run_SPADES.sh \
     -i SRR1553609_NC_002549_1.mapped.fastq.gz \
     -o SRR1553609_clinical_test_output \
@@ -28,6 +32,8 @@ rm -rf *_output;
     -d gottcha2_database_test/gottcha_db.species.fna \
     -t 4 \
 	--js-external
+
+echo "\n\n====== test PE detection =======\n\n"
 
 ../run_SPADES.sh \
     -1 SRR12689945_1_1k.fastq.gz \
@@ -40,6 +46,8 @@ rm -rf *_output;
     -t 4 \
 	--js-external
 
+echo "\n\n====== test PE =======\n\n"
+
 ../run_SPADES.sh \
     -1 SRR12689945_1_1k.fastq.gz \
     -2 SRR12689945_2_1k.fastq.gz \
@@ -50,14 +58,18 @@ rm -rf *_output;
     -t 4 \
 	--js-external
 
+echo "\n\n====== test ont sqc =======\n\n"
+
 ../run_SPADES.sh \
     -i SRR8959866_sampled_1000read.fastq.gz \
     -o SRR8959866_test_ont_sqc_output \
     -p SRR8959866_test_ont_sqc_output \
     -d gottcha2_database_test/gottcha_db.species.fna \
     -t 4 \
-    --ont-error-rate 0.03 \
+    --skip-qc \
     --ont
+
+echo "\n\n====== test PE skip QC =======\n\n"
 
 ../run_SPADES.sh \
     -1 SRR12689945_1_1k.fastq.gz \
@@ -69,7 +81,7 @@ rm -rf *_output;
     --min-depth 5 \
     -t 4
 
-
+echo "\n\n====== test stream =======\n\n"
 
 mkdir -p SRR8959866_stream_input/batch_001 SRR8959866_stream_input/batch_002
 cp -p SRR8959866_sampled_1000read.fastq.gz SRR8959866_stream_input/batch_001/

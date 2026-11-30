@@ -1,18 +1,18 @@
 # Docker Usage
 
-This repo includes a two-stage Dockerfile that builds the `spades` conda
-environment, installs the vendored GOTTCHA2 package, and copies the runtime
-files into a slim Debian image.
+SPADES provides a two-stage Dockerfile that builds the `spades` Conda environment, installs the bundled GOTTCHA2 package, and copies runtime files into a slim Debian image.
 
-## Local Build
+For an overview and database download instructions, see [README.md](README.md).
 
-From the repo root:
+## Build locally
+
+From the repository root:
 
 ```bash
 docker buildx build -t spades-g2:local .
 ```
 
-Optional multi-platform publish examples:
+Optional multi-platform build/publish examples:
 
 ```bash
 docker buildx build --platform linux/arm64 -t spades-g2:[DATE]-arm64 .
@@ -20,22 +20,19 @@ docker buildx build --platform linux/amd64 -t spades-g2:[DATE]-amd64 .
 docker buildx build --platform linux/amd64,linux/arm64 -t spades-g2:[DATE] -t spades-g2:latest .
 ```
 
-## Check The Image
+## Verify the image
 
-The image contains `data/`, `scripts/`, `run_SPADES.sh`, and `post_install.sh`.
-Run the lightweight install checker before using a new image:
+The container includes `data/`, `scripts/`, `run_SPADES.sh`, and `post_install.sh`. Run the lightweight installation check:
 
 ```bash
 docker run --rm -it spades-g2:local ./scripts/check_install.sh
 ```
 
-The checker does not run the sequencing workflow. It verifies required command
-line tools, Python imports, SPADES data files, and Krona taxonomy wiring.
+This verifies tools, Python imports, bundled files, and Krona taxonomy wiring without analyzing sequencing reads.
 
-## Run
+## Analyze reads
 
-Mount your reads and database into the container so the pipeline can read inputs
-and write outputs back to the host filesystem.
+Mount the input directory and the reference database from the host. Mount the database read-only to prevent accidental modification.
 
 ```bash
 docker run --rm -it \
@@ -51,25 +48,23 @@ docker run --rm -it \
     -t 8
 ```
 
-Notes:
+Use a host directory containing your reads as the working directory or adjust `-v` mounts and paths to suit your setup. The output will be written to the mounted host directory.
 
-- `-d` expects the GOTTCHA2 fast-profile database base path without extensions.
-- The database directory must contain:
-  - `<db>.syldb`
-  - `<db>.zip`
-  - `<db>.stats`
-  - `<db>.tax.tsv`
-- The image already contains `data/taxonomy_db` and `data/pathogen.tsv`.
-- Add `--ont` to `run_SPADES.sh` for long-read single-end inputs.
-- Add `--sensitive` to use `gottcha2 profile`; this requires `<db>.mmi`,
-  `<db>.stats`, and `<db>.tax.tsv` instead of the fast-profile database files.
-- Use `--js-external` unless the HTML reports will be served from an environment
-  that provides the local `/publicdata` JavaScript/CSS assets.
+Database files required depend on the mode:
 
-## Run The Bundled Test
+| Mode | Required files next to the database base path |
+| --- | --- |
+| Default fast-profile | `<db>.syldb`, `<db>.zip`, `<db>.stats`, `<db>.tax.tsv` |
+| `--std-profile` | `<db>.mmi`, `<db>.stats`, `<db>.tax.tsv` |
+| Existing GOTTCHA2 BAM | `<db>.stats`, `<db>.tax.tsv` |
 
-The runtime image does not bake in the full `test/` directory. Mount the repo if
-you want to run the bundled test script:
+The image already includes `data/taxonomy_db` and `data/pathogen.tsv`. Use `--ont` for ONT reads, `--detection` for relaxed GOTTCHA2 thresholds, or `--std-profile` for full-index standard profiling. The optional `.mmi` index must be downloaded separately. HTML reports are self-contained; `--js-external` is deprecated.
+
+For a fuller list of modes and flags, see the [usage guide](docs/USAGE.md) and [CLI reference](docs/REFERENCE.md).
+
+## Run the bundled tests
+
+The runtime image does not include the entire `test/` directory. Mount the repository to run the test script:
 
 ```bash
 docker run --rm -it \
@@ -79,3 +74,4 @@ docker run --rm -it \
   ./test_run.sh
 ```
 
+Ensure the test data and expected database files are available before running the examples.

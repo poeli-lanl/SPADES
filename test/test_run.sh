@@ -23,6 +23,17 @@ echo "\n\n====== test ont detection =======\n\n"
     --ont-error-rate 0.03 \
     --ont
 
+echo "\n\n====== test BAM input ont detection =======\n\n"
+
+../run_SPADES.sh \
+    -b SRR8959866_test_ont_detection_output/intermediate/SRR8959866_test_ont_detection_output.gottcha_species.bam \
+    -o SRR8959866_test_BAM_ont_detection_output \
+    -p SRR8959866_test_BAM_ont_detection_output \
+    -d gottcha2_database_test/gottcha_db.species.fna \
+    -t 4 \
+    --detection \
+    --ont
+
 echo "\n\n====== test clinical =======\n\n"
 
 ../run_SPADES.sh \

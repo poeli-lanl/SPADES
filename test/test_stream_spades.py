@@ -37,11 +37,11 @@ class FakeStreamSpades(stream_spades.StreamSpades):
                 bam = intermediate / f"{prefix}.gottcha_species.bam"
                 bam.write_bytes(b"" if self.no_alignments else source.read_bytes())
                 Path(f"{bam}.bai").touch()
-                if not self.no_alignments and "--sensitive" not in command:
+                if not self.no_alignments:
                     from pysam import BGZFile
 
                     with BGZFile(
-                        str(intermediate / f"{prefix}.sylph_extracted.fa.bgz"), "wb"
+                        str(intermediate / f"{prefix}.sig_extracted.fa.bgz"), "wb"
                     ) as handle:
                         handle.write(f">reference_{source.name}\nACGT\n".encode())
                 if "--skip-qc" not in command:
@@ -122,6 +122,8 @@ class StreamSpadesTests(unittest.TestCase):
             ont_error_rate=0.03,
             min_depth=10,
             skip_qc=False,
+            detection=False,
+            std_profile=False,
             recursive=False,
             keep_batches=False,
             js_external=False,
@@ -205,28 +207,50 @@ class StreamSpadesTests(unittest.TestCase):
         self.assertFalse(parser.parse_args(required).skip_qc)
         self.assertTrue(parser.parse_args([*required, "--skip-qc"]).skip_qc)
 
-    def test_sensitive_is_parsed_validated_and_forwarded(self):
+    def test_profiling_modes_are_parsed_and_forwarded(self):
+        parser = stream_spades.build_parser()
+        required = [
+            "-i", str(self.input_dir), "-o", str(self.output_dir),
+            "-p", "stream", "-d", str(self.database),
+            "--run-spades", str(self.run_spades),
+        ]
+        defaults = parser.parse_args(required)
+        self.assertFalse(defaults.detection)
+        self.assertFalse(defaults.std_profile)
+        command = FakeStreamSpades(defaults)._spades_base_command(self.output_dir, "test")
+        self.assertNotIn("--detection", command)
+        self.assertNotIn("--std-profile", command)
+
+        args = parser.parse_args([*required, "--detection", "--std-profile"])
+        command = FakeStreamSpades(args)._spades_base_command(self.output_dir, "test")
+        self.assertIn("--detection", command)
+        self.assertIn("--std-profile", command)
+        self.assertEqual(command[command.index("-d") + 1], str(self.database.resolve()))
+
+    def test_database_indexes_are_validated_for_profiling_mode(self):
         parser = stream_spades.build_parser()
         required = [
             "-i", str(self.input_dir), "-o", str(self.output_dir),
             "-p", "stream", "-d", f"{self.database}.mmi",
             "--run-spades", str(self.run_spades),
         ]
-        for suffix in (".mmi", ".stats", ".tax.tsv"):
+        for suffix in (".syldb", ".zip", ".stats", ".tax.tsv"):
             Path(f"{self.database}{suffix}").touch()
-        self.assertFalse(parser.parse_args(required).sensitive)
-        args = parser.parse_args([*required, "--sensitive"])
-        stream_spades.validate_args(args)
-        runner = FakeStreamSpades(args)
-        command = runner._spades_base_command(self.output_dir, "test")
-        self.assertIn("--sensitive", command)
-        self.assertEqual(command[command.index("-d") + 1], str(self.database.resolve()))
-        Path(f"{self.database}.mmi").unlink()
-        with self.assertRaisesRegex(ValueError, r"\.mmi"):
-            stream_spades.validate_args(args)
+        stream_spades.validate_args(parser.parse_args(required))
 
-    def test_sensitive_batches_merge_and_resume_without_sylph_fasta(self):
-        self.args.sensitive = True
+        std_args = parser.parse_args([*required, "--std-profile"])
+        with self.assertRaisesRegex(ValueError, r"\.mmi"):
+            stream_spades.validate_args(std_args)
+        Path(f"{self.database}.mmi").touch()
+        stream_spades.validate_args(std_args)
+
+        Path(f"{self.database}.syldb").unlink()
+        stream_spades.validate_args(std_args)
+        with self.assertRaisesRegex(ValueError, r"\.syldb"):
+            stream_spades.validate_args(parser.parse_args(required))
+
+    def test_detection_batches_merge_and_resume(self):
+        self.args.detection = True
         (self.input_dir / "first.fq").write_bytes(b"first\n")
         runner = FakeStreamSpades(self.args)
         runner.run()
@@ -236,24 +260,34 @@ class StreamSpadesTests(unittest.TestCase):
         cumulative = self.output_dir / "cumulative" / "stream.gottcha_species.bam"
         self.assertEqual(cumulative.read_bytes(), b"first\nsecond\n")
         self.assertEqual(len(resumed.state["batches"]), 2)
-        self.assertEqual(resumed.state["cumulative_fasta"], "")
-        self.assertFalse(list(self.output_dir.rglob("*.sylph_extracted.fa.bgz")))
+        self.assertTrue(resumed.state["configuration"]["detection"])
+        self.assertEqual(
+            Path(resumed.state["cumulative_fasta"]),
+            (self.output_dir / "cumulative" / "stream.sig_extracted.fa.bgz").resolve(),
+        )
 
     def test_stream_rejects_changing_profiling_mode(self):
-        runner = FakeStreamSpades(self.args)
-        runner._save_state()
-        self.args.sensitive = True
-        with self.assertRaisesRegex(RuntimeError, "profiling mode"):
-            FakeStreamSpades(self.args)
+        for option in ("detection", "std_profile"):
+            with self.subTest(option=option):
+                self.args.detection = False
+                self.args.std_profile = False
+                runner = FakeStreamSpades(self.args)
+                runner._save_state()
+                setattr(self.args, option, True)
+                with self.assertRaisesRegex(RuntimeError, "profiling mode"):
+                    FakeStreamSpades(self.args)
+                runner.state_path.unlink()
 
-    def test_legacy_stream_state_defaults_to_fast_profile(self):
+    def test_legacy_stream_state_defaults_to_standard_modes(self):
         runner = FakeStreamSpades(self.args)
         runner._save_state()
         state = json.loads(runner.state_path.read_text())
-        del state["configuration"]["sensitive"]
+        del state["configuration"]["detection"]
+        del state["configuration"]["std_profile"]
         runner.state_path.write_text(json.dumps(state))
         resumed = FakeStreamSpades(self.args)
-        self.assertFalse(resumed.state["configuration"]["sensitive"])
+        self.assertFalse(resumed.state["configuration"]["detection"])
+        self.assertFalse(resumed.state["configuration"]["std_profile"])
 
     def test_auto_skip_qc_ratio_is_validated_and_forwarded(self):
         parser = stream_spades.build_parser()
@@ -322,7 +356,7 @@ class StreamSpadesTests(unittest.TestCase):
         cumulative = self.output_dir / "cumulative" / "stream.gottcha_species.bam"
         self.assertEqual(cumulative.read_bytes(), b"first\n")
         cumulative_fasta = (
-            self.output_dir / "cumulative" / "stream.sylph_extracted.fa.bgz"
+            self.output_dir / "cumulative" / "stream.sig_extracted.fa.bgz"
         )
         with gzip.open(cumulative_fasta, "rt") as handle:
             self.assertEqual(
@@ -345,7 +379,7 @@ class StreamSpadesTests(unittest.TestCase):
         self.assertIn("chunk_1.fastq.gz", manifest)
         self.assertIn("chunk_2.fasta", manifest)
         self.assertIn("cumulative/stream.taxonomy.unfiltered.tsv", manifest)
-        self.assertIn("cumulative/stream.sylph_extracted.fa.bgz", manifest)
+        self.assertIn("cumulative/stream.sig_extracted.fa.bgz", manifest)
         self.assertIn("raw_reads", manifest.splitlines()[0])
         self.assertEqual(resumed.state["batches"][0]["raw_reads"], 10)
         self.assertEqual(resumed.state["batches"][1]["filtered_reads"], 8)
